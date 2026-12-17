@@ -1,4 +1,4 @@
-# Standoff2Dumper
+﻿# Standoff2Dumper
 
 Дампер IL2CPP для Standoff 2 на Android ARM64
 
@@ -6,7 +6,7 @@
 
 ## Запуск
 
-Установи Python 3.11 и .NET 7 Runtime x64  
+Установи Python 3.11 и .NET Runtime x64 под свою сборку (6.0 или 7.0)  
 Распакуй архив и поставь зависимости
 
 ```powershell
@@ -28,10 +28,6 @@ python -m pip install numpy pyelftools "capstone>=5,<6"
 
 ![Функции IL2CPP](docs/api.png)
 
-`wrapper` и `internal` — RVA обёртки и реализации  
-Пустая ячейка означает, что адрес не найден  
-Имена скрытых функций восстановлены по инструкциям ARM64 и могут быть неточными
-
 [**dump.cs**](docs/dump.png)
 
 ![Instance из dump.cs](docs/dump.png)
@@ -45,14 +41,15 @@ python -m pip install numpy pyelftools "capstone>=5,<6"
 Из корня проекта
 
 ```powershell
-dotnet publish .\Il2CppDumper\Il2CppDumper.csproj -c Release -f net7.0 -o .\publish
-.\publish\Il2CppDumper.exe --self-test
+dotnet publish .\Il2CppDumper\Il2CppDumper.csproj -c Release -f net6.0 -o .\publish\net6.0
+dotnet publish .\Il2CppDumper\Il2CppDumper.csproj -c Release -f net7.0 -o .\publish\net7.0
+.\publish\net7.0\Il2CppDumper.exe --self-test
 ```
 
 Проверка API и профиля на своей библиотеке
 
 ```powershell
-.\publish\Il2CppDumper.exe --self-test .\libunity.so --test-profile .\libunity.so
+.\publish\net7.0\Il2CppDumper.exe --self-test .\libunity.so --test-profile .\libunity.so
 ```
 
 </details>
