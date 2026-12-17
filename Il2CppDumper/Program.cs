@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -22,6 +23,30 @@ namespace Il2CppDumper
                 )
             );
 
+            var script = Path.Combine(AppContext.BaseDirectory, "protected_metadata.py");
+            if (!File.Exists(script))
+            {
+                Console.Error.WriteLine($"Missing file: {script}");
+                Environment.ExitCode = 1;
+                return;
+            }
+
+            if (args.FirstOrDefault() == "--self-test")
+            {
+                try
+                {
+                    Environment.ExitCode = RunPython(script, args);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(ex.Message);
+                    Environment.ExitCode = 1;
+                }
+                return;
+            }
+
+            bool apiOnly = args.Contains("--api-only");
+            args = args.Where(arg => arg != "--api-only").ToArray();
             string binaryPath = null;
 
             string outputDir = Path.Combine(
@@ -68,7 +93,7 @@ namespace Il2CppDumper
             if (binaryPath == null)
             {
                 Console.WriteLine(
-                    "usage: Il2CppDumper <libunity.so> [output-directory]"
+                    "usage: Il2CppDumper [--api-only] <libunity.so> [output-directory]"
                 );
 
                 return;
@@ -76,6 +101,15 @@ namespace Il2CppDumper
 
             try
             {
+                var status = RunPython(script, "--api-only", binaryPath, "-o", outputDir);
+                if (apiOnly)
+                {
+                    Environment.ExitCode = status;
+                    return;
+                }
+                if (status != 0)
+                    Console.Error.WriteLine("API extraction failed. Continuing metadata dump.");
+
                 var rebuilt =
                     ProtectedMetadataRebuilder.Rebuild(
                         binaryPath,
@@ -103,6 +137,21 @@ namespace Il2CppDumper
                 );
                 Environment.ExitCode = 1;
             }
+        }
+
+        private static int RunPython(string script, params string[] arguments)
+        {
+            var start = new ProcessStartInfo
+            {
+                FileName = string.IsNullOrWhiteSpace(config.PythonExecutable) ? "python" : config.PythonExecutable,
+                UseShellExecute = false
+            };
+            start.ArgumentList.Add(script);
+            foreach (var argument in arguments)
+                start.ArgumentList.Add(argument);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Python failed to start");
+            process.WaitForExit();
+            return process.ExitCode;
         }
 
         private static void Init(

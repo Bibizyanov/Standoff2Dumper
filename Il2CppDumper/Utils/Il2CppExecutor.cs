@@ -145,7 +145,7 @@ namespace Il2CppDumper
                 default:
                     return TypeString[(int)il2CppType.type];
             }
-        
+
             }
             catch
             {
@@ -197,7 +197,7 @@ namespace Il2CppDumper
                 genericParameterNames.Add(GetTypeName(il2CppType, false, false));
             }
             return $"<{string.Join(", ", genericParameterNames)}>";
-        
+
             }
             catch
             {
@@ -307,7 +307,7 @@ namespace Il2CppDumper
                 return null;
             }
             return metadata.typeDefs[genericClass.typeDefinitionIndex];
-        
+
             }
             catch
             {
@@ -329,7 +329,7 @@ namespace Il2CppDumper
             {
                 return metadata.typeDefs[il2CppType.data.klassIndex];
             }
-        
+
             }
             catch
             {
@@ -351,7 +351,7 @@ namespace Il2CppDumper
             {
                 return metadata.genericParameters[il2CppType.data.genericParameterIndex];
             }
-        
+
             }
             catch
             {

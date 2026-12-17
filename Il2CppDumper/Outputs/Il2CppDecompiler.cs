@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -22,18 +22,11 @@ namespace Il2CppDumper
             methodModifiers = new();
         }
 
-        // Protected v31 builds can carry garbage FIELD_ATTRIBUTE_LITERAL bits in
-        // Il2CppType.attrs. Trust `const` only when metadata also contains a real
-        // field-default entry and the CLR type is legal for a literal constant.
         private bool IsTrustedLiteralField(int fieldIndex, Il2CppType fieldType)
         {
             if ((fieldType.attrs & FIELD_ATTRIBUTE_LITERAL) == 0)
                 return false;
 
-            // A protected build may set the Literal bit on ordinary fields.
-            // A real literal field, however, has an Il2CppFieldDefaultValue row.
-            // dataIndex == -1 is still meaningful (for example a null constant),
-            // so presence of the row is the trust signal, not dataIndex >= 0.
             if (!metadata.GetFieldDefaultValueFromIndex(fieldIndex, out _))
                 return false;
 
@@ -92,7 +85,7 @@ namespace Il2CppDumper
                     name = $"T{i}";
 
                 var parts = new List<string>();
-                // System.Reflection.GenericParameterAttributes special-constraint bits.
+
                 if ((gp.flags & 0x4) != 0)
                     parts.Add("class");
                 if ((gp.flags & 0x8) != 0)
@@ -226,13 +219,13 @@ namespace Il2CppDumper
         public void Decompile(Config config, string outputDir)
         {
             var writer = new StreamWriter(new FileStream(outputDir + "dump.cs", FileMode.Create), new UTF8Encoding(false));
-            //dump image
+
             for (var imageIndex = 0; imageIndex < metadata.imageDefs.Length; imageIndex++)
             {
                 var imageDef = metadata.imageDefs[imageIndex];
                 writer.Write($"// Image {imageIndex}: {metadata.GetStringFromIndex(imageDef.nameIndex)} - {imageDef.typeStart}\n");
             }
-            //dump type
+
             foreach (var imageDef in metadata.imageDefs)
             {
                 try
@@ -315,7 +308,6 @@ namespace Il2CppDumper
                             writer.Write($"\t{constraint}\n");
                         writer.Write("{");
 
-                        //dump field
                         if (config.DumpField && typeDef.field_count > 0)
                         {
                             writer.Write("\n\t// Fields\n");
@@ -411,7 +403,7 @@ namespace Il2CppDumper
                                     writer.Write(";\n");
                             }
                         }
-                        //dump property
+
                         if (config.DumpProperty && typeDef.property_count > 0)
                         {
                             writer.Write("\n\t// Properties\n");
@@ -447,7 +439,7 @@ namespace Il2CppDumper
                                 writer.Write("\n");
                             }
                         }
-                        //dump event
+
                         if (typeDef.event_count > 0 && metadata.eventDefs != null)
                         {
                             writer.Write("\n\t// Events\n");
@@ -466,7 +458,6 @@ namespace Il2CppDumper
                             }
                         }
 
-                        //dump method
                         if (config.DumpMethod && typeDef.method_count > 0)
                         {
                             writer.Write("\n\t// Methods\n");
@@ -635,7 +626,7 @@ namespace Il2CppDumper
                 }
                 catch (Exception e)
                 {
-                    
+
                     writer.Write("/*");
                     writer.Write(e);
                     writer.Write("*/\n}\n");

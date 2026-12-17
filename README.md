@@ -1,28 +1,58 @@
-# Standoff2Dumper 
+# Standoff2Dumper
 
-Работает через стандартный Il2CppDumper: реконструктор создаёт `global-metadata.dat` и нормализованный `libunity.so` в папке `.metadata`, затем оригинальный C#-движок генерирует `dump.cs`, `script.json`, `il2cpp.h` и `DummyDll`.
+Дампер IL2CPP для Standoff 2 на Android ARM64
 
-Адреса и раскладки в конфиге не задаются — `autoprofile.py` восстанавливает их из самого `libunity.so` при каждом запуске:
+Нужен только `libunity.so` из игры, метаданные дампер достанет сам
 
-- корни через хрефы: строка `global-metadata.dat` → `GlobalMetadata::Initialize` → загрузчик метадаты; глобалы `s_Il2CppCodeRegistration`/`s_Il2CppMetadataRegistration` → цепочка вызовов `il2cpp_codegen_register` → CodeRegistration и MetadataRegistration;
-- из кода `Initialize`/`ProcessIl2CppTypeDefinitions`: поля header для TypeDefinition/GenericParameter, `types`/`typesCount` в MetadataRegistration, битовое поле kind в Il2CppType;
-- перемешанный header раскладывается тайлингом offset/size-полей, секции опознаются по содержимому;
-- перестановки полей во всех записях метадаты, в CodeRegistration/MetadataRegistration/CodeGenModule и вспомогательных runtime-структурах решаются по семантике данных.
+## Запуск
 
-Восстановленный профиль сохраняется в `.metadata/profile.json`.
-
-Запуск после сборки проекта:
+Установи Python 3.11 и .NET 7 Runtime x64  
+Распакуй архив и поставь зависимости
 
 ```powershell
-Il2CppDumper.exe "C:\path	o\libunity.so" "C:\path	o\dump"
+python -m pip install numpy pyelftools "capstone>=5,<6"
 ```
 
-Только профиль, без дампа:
+Открой `Il2CppDumper.exe` и выбери библиотеку  
+Результат будет в папке `dump` рядом с exe
+
+Если нужны только адреса IL2CPP, запусти из PowerShell
 
 ```powershell
-python protected_metadata.py "C:\path	o\libunity.so" --profile-only
+.\Il2CppDumper.exe --api-only .\libunity.so
 ```
 
-Требуется Python 3.10+ с `numpy`. Повторное выполнение использует кэш только при неизменных входном файле и скриптах. Исходный `libunity.so` не перезаписывается.
+## Примеры из 1.2.0
 
-Тесты: `python -m pytest tests/test_autoprofile.py` (интеграционный тест на реальных либах: переменная `SO2_LIBS` со списком путей через `;`).
+[**api-il2cpp.txt**](docs/api.png)
+
+![Функции IL2CPP](docs/api.png)
+
+`wrapper` и `internal` — RVA обёртки и реализации  
+Пустая ячейка означает, что адрес не найден  
+Имена скрытых функций восстановлены по инструкциям ARM64 и могут быть неточными
+
+[**dump.cs**](docs/dump.png)
+
+![Instance из dump.cs](docs/dump.png)
+
+В папке с дампом также будут `DummyDll`, `il2cpp.h`, `script.json` и `stringliteral.json`  
+Восстановленный `global-metadata.dat` лежит в `.metadata`
+
+<details>
+<summary>Сборка и тесты</summary>
+
+Из корня проекта
+
+```powershell
+dotnet publish .\Il2CppDumper\Il2CppDumper.csproj -c Release -f net7.0 -o .\publish
+.\publish\Il2CppDumper.exe --self-test
+```
+
+Проверка API и профиля на своей библиотеке
+
+```powershell
+.\publish\Il2CppDumper.exe --self-test .\libunity.so --test-profile .\libunity.so
+```
+
+</details>

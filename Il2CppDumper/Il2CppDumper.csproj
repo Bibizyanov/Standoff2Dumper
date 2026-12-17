@@ -16,16 +16,6 @@
     <None Update="protected_metadata.py">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="autoprofile.py">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="ghidra.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Update="ghidra_wasm.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Update="ghidra_with_struct.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Update="ida.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Update="ida_py3.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Update="ida_with_struct.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Update="ida_with_struct_py3.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Update="il2cpp_header_to_ghidra.py"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
   </ItemGroup>
 </Project>
+

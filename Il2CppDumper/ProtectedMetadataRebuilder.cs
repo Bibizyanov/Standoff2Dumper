@@ -11,7 +11,6 @@ namespace Il2CppDumper
         public static RebuildResult Rebuild(string binaryPath, string outputDir, Config config)
         {
             var script = Path.Combine(AppContext.BaseDirectory, "protected_metadata.py");
-            var solver = new FileInfo(Path.Combine(AppContext.BaseDirectory, "autoprofile.py"));
             var cacheDir = Path.Combine(outputDir, ".metadata");
             var metadataPath = Path.Combine(cacheDir, "global-metadata.dat");
             var rebuiltBinaryPath = Path.Combine(cacheDir, "libunity.so");
@@ -23,8 +22,7 @@ namespace Il2CppDumper
             var rebuild = new FileInfo(script);
             var cacheKey = string.Join("|", Path.GetFullPath(binaryPath),
                 input.Length, input.LastWriteTimeUtc.Ticks,
-                rebuild.Length, rebuild.LastWriteTimeUtc.Ticks,
-                solver.Length, solver.LastWriteTimeUtc.Ticks);
+                rebuild.Length, rebuild.LastWriteTimeUtc.Ticks);
             if (File.Exists(metadataPath) && File.Exists(rebuiltBinaryPath) &&
                 File.Exists(stampPath) && File.ReadAllText(stampPath) == cacheKey)
             {
@@ -51,8 +49,6 @@ namespace Il2CppDumper
             var stderr = process.StandardError.ReadToEnd();
             process.WaitForExit();
 
-            // Keep the embedded Python preprocessor silent during normal dumping.
-            // Its captured output is surfaced only when the rebuild actually fails.
             if (process.ExitCode != 0 || !File.Exists(metadataPath) || !File.Exists(rebuiltBinaryPath))
             {
                 var detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
