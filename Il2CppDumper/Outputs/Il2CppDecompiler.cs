@@ -22,37 +22,6 @@ namespace Il2CppDumper
             methodModifiers = new();
         }
 
-        private bool IsTrustedLiteralField(int fieldIndex, Il2CppType fieldType)
-        {
-            if ((fieldType.attrs & FIELD_ATTRIBUTE_LITERAL) == 0)
-                return false;
-
-            if (!metadata.GetFieldDefaultValueFromIndex(fieldIndex, out _))
-                return false;
-
-            switch (fieldType.type)
-            {
-                case Il2CppTypeEnum.IL2CPP_TYPE_BOOLEAN:
-                case Il2CppTypeEnum.IL2CPP_TYPE_CHAR:
-                case Il2CppTypeEnum.IL2CPP_TYPE_I1:
-                case Il2CppTypeEnum.IL2CPP_TYPE_U1:
-                case Il2CppTypeEnum.IL2CPP_TYPE_I2:
-                case Il2CppTypeEnum.IL2CPP_TYPE_U2:
-                case Il2CppTypeEnum.IL2CPP_TYPE_I4:
-                case Il2CppTypeEnum.IL2CPP_TYPE_U4:
-                case Il2CppTypeEnum.IL2CPP_TYPE_I8:
-                case Il2CppTypeEnum.IL2CPP_TYPE_U8:
-                case Il2CppTypeEnum.IL2CPP_TYPE_R4:
-                case Il2CppTypeEnum.IL2CPP_TYPE_R8:
-                case Il2CppTypeEnum.IL2CPP_TYPE_STRING:
-                    return true;
-                case Il2CppTypeEnum.IL2CPP_TYPE_VALUETYPE:
-                    return executor.GetTypeDefinitionFromIl2CppType(fieldType)?.IsEnum == true;
-                default:
-                    return false;
-            }
-        }
-
         private string SafeTypeName(int typeIndex)
         {
             try
@@ -335,15 +304,17 @@ namespace Il2CppDumper
                                     case FIELD_ATTRIBUTE_FAMILY:
                                         writer.Write("protected ");
                                         break;
-                                    case FIELD_ATTRIBUTE_ASSEMBLY:
                                     case FIELD_ATTRIBUTE_FAM_AND_ASSEM:
+                                        writer.Write("private protected ");
+                                        break;
+                                    case FIELD_ATTRIBUTE_ASSEMBLY:
                                         writer.Write("internal ");
                                         break;
                                     case FIELD_ATTRIBUTE_FAM_OR_ASSEM:
                                         writer.Write("protected internal ");
                                         break;
                                 }
-                                if (IsTrustedLiteralField(i, fieldType))
+                                if (executor.IsLiteralField(i, fieldType))
                                 {
                                     isConst = true;
                                     writer.Write("const ");

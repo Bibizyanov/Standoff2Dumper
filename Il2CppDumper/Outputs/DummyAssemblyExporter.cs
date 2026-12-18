@@ -43,8 +43,9 @@ namespace Il2CppDumper
                     assembly.Write(path);
                     written++;
                 }
-                catch
+                catch (Exception error)
                 {
+                    Console.Error.WriteLine($"WARNING: {name} export failed, writing an empty assembly: {error.Message}");
                     try
                     {
                         var fallbackName = Path.GetFileNameWithoutExtension(name);

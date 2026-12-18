@@ -41,6 +41,7 @@ def apply_layout(elf, header):
                       ('offset_field', 'size_field', 'count_field') if k in s}
 
     header['type_data_offset'] = 8
+    header['type_flags'] = {'offset': 0, 'attrs': (5, 16), 'byref': (21, 1), 'valuetype': (22, 1)}
     header['table_strides'] = {0x28: 16, 0x30: 12}
 
 
@@ -1280,6 +1281,16 @@ class MetadataSolver:
 
 
     def solve_type_bits(self):
+        split = self.header.get('type_flags')
+        if split:
+            flags = np.array([self.elf.u32(int(ptr) + split['offset']) for ptr in self.type_ptrs], dtype=np.int64)
+            if self.desc_off != 16 or self.kind_shift != 1 or self.kind_width != 8:
+                raise ProfileError('Unexpected IL2CPP type accessor')
+            if np.any(flags & ~0x7fffe0):
+                raise ProfileError('Unknown flags in split type layout')
+            self.type_bits = {'type': (self.kind_shift, self.kind_width)}
+            self.type_attrs = (flags >> split['attrs'][0]) & 0xffff
+            return
         desc = self.type_desc
         ok = desc >= 0
         kind = self.type_kind
@@ -1480,7 +1491,7 @@ class MetadataSolver:
                        'generic_containers': self.gc_count, 'generic_parameters': self.gp_count,
                        'parameters': self.params_count, 'attributes': self.attribute_count},
             'il2cpp_type': {'descriptor_offset': self.desc_off, 'data_offset': self.data_off,
-                            'bits': self.type_bits},
+                            'bits': self.type_bits, 'flags': self.header.get('type_flags')},
             'unclaimed_sections': [hex(s['start']) for s in self.free_sections()],
         }
 
@@ -3323,7 +3334,7 @@ def rebuild_global_metadata_v31(md: ProtectedMetadata) -> tuple[bytes, dict]:
             td.name_index & 0xFFFFFFFF,
             td.namespace_index & 0xFFFFFFFF,
             td.type_index,
-            declaring_typedef_index(td.declaring_type_index),
+            td.declaring_type_index if declared_parent[td.index] >= 0 else -1,
             td.parent_index,
             element_type_index,
             td.generic_container_index,
@@ -3636,7 +3647,7 @@ def rebuild_global_metadata_v31(md: ProtectedMetadata) -> tuple[bytes, dict]:
         "notes": [
             "Core protected metadata reconstructed into canonical v31 record order.",
             "returnParameterToken recovered from protected MethodDefinition auxiliary DWORD.",
-            "declaringType converted from protected TypeIndex to canonical TypeDefinitionIndex.",
+            "declaringType retains its runtime type index.",
             "Protected string literals reconstructed into canonical Il2CppStringLiteral records.",
             "Protected custom-attribute data/ranges are copied verbatim after validating their exact bounds.",
             "Image customAttributeStart/customAttributeCount and exported-type ranges are restored from protected ImageDefinition records.",
@@ -4686,6 +4697,7 @@ class _TypeCodec:
         self.desc_off = spec['descriptor_offset']
         self.data_off = spec['data_offset']
         self.bits = spec['bits']
+        self.flags = spec.get('flags')
 
     def field(self, desc: int, name: str) -> int:
         pos, width = self.bits[name]
@@ -4694,9 +4706,19 @@ class _TypeCodec:
     def read(self, ptr: int) -> tuple[int, int, int]:
         desc = self.elf.u32(ptr + self.desc_off)
         data = _u64_from_load_image(self.elf, ptr + self.data_off)
-        return desc, self.field(desc, 'type'), data
+        kind = self.field(desc, 'type')
+        if self.flags:
+            flags = self.elf.u32(ptr + self.flags['offset'])
+            def read_flag(name):
+                pos, width = self.flags[name]
+                return (flags >> pos) & ((1 << width) - 1)
+            desc = (read_flag('attrs') | kind << 16 | read_flag('byref') << 29 |
+                    read_flag('valuetype') << 31)
+        return desc, kind, data
 
     def stock_bits(self, desc: int) -> int:
+        if self.flags:
+            return desc
         f = self.field
         return (f(desc, 'attrs') | f(desc, 'type') << 16 | f(desc, 'num_mods') << 24 |
                 f(desc, 'byref') << 29 | f(desc, 'pinned') << 30 | f(desc, 'valuetype') << 31)
@@ -5040,6 +5062,28 @@ def test_real_library_profile(lib):
     profile = build_profile(elf)
     md = ProtectedMetadata(elf, profile)
     md.load_all()
+    solver = profile['solver']
+    codec = _TypeCodec(elf, profile)
+    fields = solver.fd.s(*solver.fd_pick['type'])
+    assert np.all((fields >= 0) & (fields < solver.types_count))
+    attrs = solver.attrs_of(fields)
+    assert np.all((attrs & 7) <= 6)
+    assert np.any((attrs & 7) == 6) and np.any((attrs & 7) == 1)
+    assert np.any(attrs & 0x10) and np.any(attrs & 0x40)
+    for index in np.unique(fields):
+        ptr = int(solver.type_ptrs[index])
+        desc, kind, data = codec.read(ptr)
+        stock = codec.stock_bits(desc)
+        assert stock & 0xffff == solver.type_attrs[index]
+        assert (stock >> 16) & 0xff == kind == solver.type_kind[index]
+        if profile['il2cpp_type'].get('flags'):
+            assert stock & 0xffff == (elf.u32(ptr) >> 5) & 0xffff
+            assert kind == (elf.u16(ptr + 16) >> 1) & 0xff
+    if profile['il2cpp_type'].get('flags'):
+        assert np.count_nonzero(attrs & 0x40) == 21342
+        assert np.count_nonzero(attrs & 0x10) == 35093
+        assert np.count_nonzero(attrs & 0x20) == 26693
+        assert profile['records']['field_default_values']['count'] == 22625
     assert len(md.type_defs) == profile['counts']['type_definitions']
     assert sum(img.type_count for img in md.images) == len(md.type_defs)
     assert {'generic_method_pointers', 'invoker_pointers', 'codegen_modules'} <= set(profile['runtime']['code_registration'])

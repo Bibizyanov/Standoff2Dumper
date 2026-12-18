@@ -57,6 +57,12 @@ namespace Il2CppDumper
             }
         }
 
+        public bool IsLiteralField(int index, Il2CppType type)
+        {
+            return type != null && (type.attrs & Il2CppConstants.FIELD_ATTRIBUTE_LITERAL) != 0
+                && metadata.GetFieldDefaultValueFromIndex(index, out _);
+        }
+
         public string GetTypeName(Il2CppType il2CppType, bool addNamespace, bool is_nested)
         {
             try
@@ -89,7 +95,6 @@ namespace Il2CppDumper
                 case Il2CppTypeEnum.IL2CPP_TYPE_VALUETYPE:
                 case Il2CppTypeEnum.IL2CPP_TYPE_GENERICINST:
                     {
-                        string str = string.Empty;
                         Il2CppTypeDefinition typeDef;
                         Il2CppGenericClass genericClass = null;
                         if (il2CppType.type == Il2CppTypeEnum.IL2CPP_TYPE_GENERICINST)
@@ -101,46 +106,12 @@ namespace Il2CppDumper
                         {
                             typeDef = GetTypeDefinitionFromIl2CppType(il2CppType);
                         }
-                        if (typeDef.declaringTypeIndex != -1)
+                        if (!is_nested && genericClass != null)
                         {
-                            str += GetTypeName(il2Cpp.types[typeDef.declaringTypeIndex], addNamespace, true);
-                            str += '.';
+                            var inst = il2Cpp.MapVATR<Il2CppGenericInst>(genericClass.context.class_inst);
+                            return FormatType(typeDef, addNamespace, GetInstArguments(inst));
                         }
-                        else if (addNamespace)
-                        {
-                            var @namespace = metadata.GetStringFromIndex(typeDef.namespaceIndex);
-                            if (@namespace != "")
-                            {
-                                str += @namespace + ".";
-                            }
-                        }
-
-                        var typeName = metadata.GetStringFromIndex(typeDef.nameIndex);
-                        var index = typeName.IndexOf("`");
-                        if (index != -1)
-                        {
-                            str += typeName[..index];
-                        }
-                        else
-                        {
-                            str += typeName;
-                        }
-
-                        if (is_nested)
-                            return str;
-
-                        if (genericClass != null)
-                        {
-                            var genericInst = il2Cpp.MapVATR<Il2CppGenericInst>(genericClass.context.class_inst);
-                            str += GetGenericInstParams(genericInst);
-                        }
-                        else if (typeDef.genericContainerIndex >= 0)
-                        {
-                            var genericContainer = metadata.genericContainers[typeDef.genericContainerIndex];
-                            str += GetGenericContainerParams(genericContainer);
-                        }
-
-                        return str;
+                        return GetTypeDefName(typeDef, addNamespace, !is_nested);
                     }
                 default:
                     return TypeString[(int)il2CppType.type];
@@ -155,49 +126,60 @@ namespace Il2CppDumper
 
         public string GetTypeDefName(Il2CppTypeDefinition typeDef, bool addNamespace, bool genericParameter)
         {
+            var args = genericParameter && typeDef.genericContainerIndex >= 0
+                ? GetContainerArguments(metadata.genericContainers[typeDef.genericContainerIndex])
+                : null;
+            return FormatType(typeDef, addNamespace, args);
+        }
+
+        private string FormatType(Il2CppTypeDefinition type, bool addNamespace, List<string> args, int depth = 0)
+        {
+            if (depth > 64 || type == null)
+                throw new InvalidDataException("Invalid declaring type chain");
+            var name = metadata.GetStringFromIndex(type.nameIndex);
+            var tick = name.IndexOf('`');
+            if (tick >= 0)
+                name = name[..tick];
             var prefix = string.Empty;
-            if (typeDef.declaringTypeIndex != -1)
+            var inherited = 0;
+            if (type.declaringTypeIndex >= 0)
             {
-                prefix = GetTypeName(il2Cpp.types[typeDef.declaringTypeIndex], addNamespace, true) + ".";
+                var parent = GetTypeDefinitionFromIl2CppType(il2Cpp.types[type.declaringTypeIndex]);
+                prefix = FormatType(parent, addNamespace, args, depth + 1) + ".";
+                inherited = Arity(parent);
             }
             else if (addNamespace)
             {
-                var @namespace = metadata.GetStringFromIndex(typeDef.namespaceIndex);
-                if (@namespace != "")
-                {
-                    prefix = @namespace + ".";
-                }
+                var ns = metadata.GetStringFromIndex(type.namespaceIndex);
+                if (!string.IsNullOrEmpty(ns))
+                    prefix = ns + ".";
             }
-            var typeName = metadata.GetStringFromIndex(typeDef.nameIndex);
-            if (typeDef.genericContainerIndex >= 0)
-            {
-                var index = typeName.IndexOf("`");
-                if (index != -1)
-                {
-                    typeName = typeName[..index];
-                }
-                if (genericParameter)
-                {
-                    var genericContainer = metadata.genericContainers[typeDef.genericContainerIndex];
-                    typeName += GetGenericContainerParams(genericContainer);
-                }
-            }
-            return prefix + typeName;
+            var end = depth == 0 ? args?.Count ?? 0 : Arity(type);
+            if (args != null && end > inherited && end <= args.Count)
+                name += "<" + string.Join(", ", args.GetRange(inherited, end - inherited)) + ">";
+            return prefix + name;
         }
 
-        public string GetGenericInstParams(Il2CppGenericInst genericInst)
+        private int Arity(Il2CppTypeDefinition type)
+        {
+            return type.genericContainerIndex < 0 ? 0 :
+                (int)metadata.genericContainers[type.genericContainerIndex].type_argc;
+        }
+
+        private List<string> GetInstArguments(Il2CppGenericInst inst)
+        {
+            var args = new List<string>();
+            var pointers = il2Cpp.MapVATR<ulong>(inst.type_argv, inst.type_argc);
+            foreach (var ptr in pointers)
+                args.Add(GetTypeName(il2Cpp.GetIl2CppType(ptr), false, false));
+            return args;
+        }
+
+        public string GetGenericInstParams(Il2CppGenericInst inst)
         {
             try
             {
-            var genericParameterNames = new List<string>();
-            var pointers = il2Cpp.MapVATR<ulong>(genericInst.type_argv, genericInst.type_argc);
-            for (int i = 0; i < genericInst.type_argc; i++)
-            {
-                var il2CppType = il2Cpp.GetIl2CppType(pointers[i]);
-                genericParameterNames.Add(GetTypeName(il2CppType, false, false));
-            }
-            return $"<{string.Join(", ", genericParameterNames)}>";
-
+                return "<" + string.Join(", ", GetInstArguments(inst)) + ">";
             }
             catch
             {
@@ -205,16 +187,20 @@ namespace Il2CppDumper
             }
         }
 
-        public string GetGenericContainerParams(Il2CppGenericContainer genericContainer)
+        private List<string> GetContainerArguments(Il2CppGenericContainer container)
         {
-            var genericParameterNames = new List<string>();
-            for (int i = 0; i < genericContainer.type_argc; i++)
+            var args = new List<string>();
+            for (var i = 0; i < container.type_argc; i++)
             {
-                var genericParameterIndex = genericContainer.genericParameterStart + i;
-                var genericParameter = metadata.genericParameters[genericParameterIndex];
-                genericParameterNames.Add(metadata.GetStringFromIndex(genericParameter.nameIndex));
+                var param = metadata.genericParameters[container.genericParameterStart + i];
+                args.Add(metadata.GetStringFromIndex(param.nameIndex));
             }
-            return $"<{string.Join(", ", genericParameterNames)}>";
+            return args;
+        }
+
+        public string GetGenericContainerParams(Il2CppGenericContainer container)
+        {
+            return "<" + string.Join(", ", GetContainerArguments(container)) + ">";
         }
 
         public (string, string) GetMethodSpecName(Il2CppMethodSpec methodSpec, bool addNamespace = false)

@@ -9,6 +9,13 @@ namespace Il2CppDumper
 {
     public sealed class DummyAssemblyGenerator
     {
+        private sealed class AssemblyResolver : DefaultAssemblyResolver
+        {
+            public void Add(AssemblyDefinition assembly) => RegisterAssembly(assembly);
+        }
+
+        private readonly AssemblyResolver resolver = new();
+        private readonly Dictionary<Il2CppTypeDefinition, int> typeIndices = new();
         private readonly Il2CppExecutor executor;
         private readonly Metadata metadata;
         private readonly Il2Cpp il2Cpp;
@@ -39,46 +46,6 @@ namespace Il2CppDumper
             }
             catch
             {
-            }
-        }
-
-        private bool IsTrustedLiteralField(int fieldIndex, int typeIndex)
-        {
-            try
-            {
-                if (il2Cpp.types == null || (uint)typeIndex >= (uint)il2Cpp.types.Length)
-                    return false;
-                var t = il2Cpp.types[typeIndex];
-                if (t == null || (t.attrs & Il2CppConstants.FIELD_ATTRIBUTE_LITERAL) == 0)
-                    return false;
-                if (!metadata.GetFieldDefaultValueFromIndex(fieldIndex, out _))
-                    return false;
-
-                switch (t.type)
-                {
-                    case Il2CppTypeEnum.IL2CPP_TYPE_BOOLEAN:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_CHAR:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_I1:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_U1:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_I2:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_U2:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_I4:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_U4:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_I8:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_U8:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_R4:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_R8:
-                    case Il2CppTypeEnum.IL2CPP_TYPE_STRING:
-                        return true;
-                    case Il2CppTypeEnum.IL2CPP_TYPE_VALUETYPE:
-                        return executor.GetTypeDefinitionFromIl2CppType(t)?.IsEnum == true;
-                    default:
-                        return false;
-                }
-            }
-            catch
-            {
-                return false;
             }
         }
 
@@ -145,13 +112,14 @@ namespace Il2CppDumper
                     var asm = AssemblyDefinition.CreateAssembly(
                         new AssemblyNameDefinition(assemblyName, version),
                         imageName,
-                        ModuleKind.Dll);
+                        new ModuleParameters { Kind = ModuleKind.Dll, AssemblyResolver = resolver });
                     if (asm?.MainModule == null)
                     {
                         asm?.Dispose();
                         continue;
                     }
 
+                    resolver.Add(asm);
                     Assemblies.Add(asm);
                     imageAssemblies[i] = asm;
                 }
@@ -201,6 +169,7 @@ namespace Il2CppDumper
                             var type = new TypeDefinition(ns ?? string.Empty, name, attrs, baseType);
                             module.Types.Add(type);
                             typeMap[index] = type;
+                            typeIndices[td] = index;
                             AddGenericParameters(type, td.genericContainerIndex);
                         }
                         catch
@@ -297,10 +266,9 @@ namespace Il2CppDumper
                         continue;
                     var fd = metadata.fieldDefs[fieldIndex];
                     var fieldType = ResolveType(fd.typeIndex, module, type, null) ?? GetSystemType(module, typeof(object));
-                    var attrs = FieldAttributes.Public;
-                    try { attrs = (FieldAttributes)il2Cpp.types[fd.typeIndex].attrs; } catch { }
-
-                    var trustedLiteral = IsTrustedLiteralField(fieldIndex, fd.typeIndex);
+                    var rawType = (uint)fd.typeIndex < (uint)il2Cpp.types.Length ? il2Cpp.types[fd.typeIndex] : null;
+                    var attrs = rawType == null ? FieldAttributes.Public : (FieldAttributes)rawType.attrs;
+                    var trustedLiteral = executor.IsLiteralField(fieldIndex, rawType);
                     if (trustedLiteral)
                     {
                         attrs |= FieldAttributes.Literal | FieldAttributes.Static;
@@ -493,7 +461,7 @@ namespace Il2CppDumper
                     {
                         var td = executor.GetTypeDefinitionFromIl2CppType(t);
                         if (td == null) return GetSystemType(module, typeof(object));
-                        int idx = Array.IndexOf(metadata.typeDefs, td);
+                        int idx = typeIndices.GetValueOrDefault(td, -1);
                         return idx >= 0 && typeMap.TryGetValue(idx, out var def) ? module.ImportReference(def) : GetSystemType(module, typeof(object));
                     }
                 case Il2CppTypeEnum.IL2CPP_TYPE_SZARRAY:
@@ -526,7 +494,7 @@ namespace Il2CppDumper
                         if (gc == null) return GetSystemType(module, typeof(object));
                         var td = executor.GetGenericClassTypeDefinition(gc);
                         if (td == null) return GetSystemType(module, typeof(object));
-                        int idx = Array.IndexOf(metadata.typeDefs, td);
+                        int idx = typeIndices.GetValueOrDefault(td, -1);
                         if (idx < 0 || !typeMap.TryGetValue(idx, out var def)) return GetSystemType(module, typeof(object));
                         var gi = new GenericInstanceType(module.ImportReference(def));
                         var inst = il2Cpp.MapVATR<Il2CppGenericInst>(gc.context.class_inst);
