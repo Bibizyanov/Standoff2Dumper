@@ -53,3 +53,11 @@ dotnet publish .\Il2CppDumper\Il2CppDumper.csproj -c Release -f net7.0 -o .\publ
 ```
 
 </details>
+# Authors and Thanks belong to 
+- Bibizyanov (@ob1zyan)
+- Michael Dumper for 0.36.0 dumper included.
+- Claude for fix to 1.1.0
+- ChatGPT for start developing
+- Alogen for 0.37.0 and upper versions
+
+Developer Channel: @pub_Dumper
